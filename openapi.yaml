@@ -2,8 +2,9 @@ openapi: 3.1.0
 info:
   title: Setlist API
   description: |
-    Service layer API for the Hobo's Companion application.
-    Provides access to concert setlist data including shows, songs, and venues.
+    The setlist service for the Hobo's Companion platform.
+    Owns the setlist domain — shows, songs, and venues.
+    Authentication is handled by a separate auth service via bearer tokens.
   version: 1.0.0
   license:
     name: MIT
@@ -15,7 +16,7 @@ servers:
 
 security:
   - {}
-  - sessionAuth: []
+  - bearerAuth: []
 
 # ------------------------------------------------------------------------------
 # Paths
@@ -84,7 +85,7 @@ paths:
       description: Creates a new show with its venue association and full setlist.
       tags: [Shows]
       security:
-        - sessionAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -217,7 +218,7 @@ paths:
         Used during show creation to resolve user input to known songs.
       tags: [Songs]
       security:
-        - sessionAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -311,7 +312,7 @@ paths:
       description: Creates a new venue with location data.
       tags: [Venues]
       security:
-        - sessionAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -389,11 +390,11 @@ components:
 
   # ---- Security Schemes ------------------------------------------------------
   securitySchemes:
-    sessionAuth:
-      type: apiKey
-      in: cookie
-      name: session
-      description: Session-based authentication.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token issued by the auth service.
 
   # ---- Reusable Parameters ---------------------------------------------------
   parameters:
