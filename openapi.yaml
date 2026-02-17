@@ -1,0 +1,751 @@
+openapi: 3.1.0
+info:
+  title: Setlist API
+  description: |
+    Service layer API for the Hobo's Companion application.
+    Provides access to concert setlist data including shows, songs, and venues.
+  version: 1.0.0
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: http://localhost:3000/v1
+    description: Local development
+
+security:
+  - {}
+  - sessionAuth: []
+
+# ------------------------------------------------------------------------------
+# Paths
+# ------------------------------------------------------------------------------
+paths:
+
+  # ---- Shows -----------------------------------------------------------------
+  /shows:
+    get:
+      operationId: listShows
+      summary: List shows
+      description: Returns a paginated list of shows with optional filtering and sorting.
+      tags: [Shows]
+      security:
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [date, venue]
+            default: date
+        - $ref: "#/components/parameters/SortDirectionParam"
+        - name: songId
+          in: query
+          description: Filter to shows where this song was performed.
+          schema:
+            type: integer
+        - name: venueId
+          in: query
+          description: Filter to shows at this venue.
+          schema:
+            type: integer
+        - name: year
+          in: query
+          description: Filter to shows in this year.
+          schema:
+            type: integer
+        - name: state
+          in: query
+          description: Filter to shows in this US state (two-letter code).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A paginated list of shows.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ShowSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+    post:
+      operationId: createShow
+      summary: Create a new show
+      description: Creates a new show with its venue association and full setlist.
+      tags: [Shows]
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewShowPayload"
+      responses:
+        "201":
+          description: Show created successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      date:
+                        type: string
+                        format: date
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /shows/{showId}:
+    get:
+      operationId: getShow
+      summary: Get a show
+      description: Returns full details for a single show including its setlist.
+      tags: [Shows]
+      security:
+        - {}
+      parameters:
+        - name: showId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Show details with full setlist.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ShowDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ---- Songs -----------------------------------------------------------------
+  /songs:
+    get:
+      operationId: listSongs
+      summary: List songs
+      description: Returns a paginated list of songs with optional filtering and sorting.
+      tags: [Songs]
+      security:
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [title, author, timesPlayed]
+            default: title
+        - $ref: "#/components/parameters/SortDirectionParam"
+        - name: author
+          in: query
+          description: Filter by author. Uses fuzzy matching.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A paginated list of songs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SongSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /songs/{songId}:
+    get:
+      operationId: getSong
+      summary: Get a song
+      description: Returns full details for a single song including play statistics.
+      tags: [Songs]
+      security:
+        - {}
+      parameters:
+        - name: songId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Song details with play statistics.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SongDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /songs/lookup:
+    post:
+      operationId: lookupSongs
+      summary: Fuzzy match song titles
+      description: |
+        Accepts an array of song title strings and attempts to match each
+        against existing songs in the database using fuzzy matching.
+        Used during show creation to resolve user input to known songs.
+      tags: [Songs]
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [titles]
+              properties:
+                titles:
+                  type: array
+                  items:
+                    type: string
+                  examples:
+                    - ["Tweezer", "Bathtub Gin", "Fluffhead"]
+      responses:
+        "200":
+          description: Matched and unmatched results.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      resolved:
+                        type: object
+                        additionalProperties:
+                          $ref: "#/components/schemas/SongMatch"
+                      unresolved:
+                        type: array
+                        items:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ---- Venues ----------------------------------------------------------------
+  /venues:
+    get:
+      operationId: listVenues
+      summary: List venues
+      description: Returns a paginated list of venues with optional filtering and sorting.
+      tags: [Venues]
+      security:
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [name, city, state, total]
+            default: name
+        - $ref: "#/components/parameters/SortDirectionParam"
+        - name: state
+          in: query
+          description: Filter by US state (two-letter code) or country name.
+          schema:
+            type: string
+        - name: city
+          in: query
+          description: Filter by city. Should be used together with state.
+          schema:
+            type: string
+        - name: country
+          in: query
+          description: Filter by country name.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A paginated list of venues.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/VenueSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+    post:
+      operationId: createVenue
+      summary: Create a new venue
+      description: Creates a new venue with location data.
+      tags: [Venues]
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewVenuePayload"
+      responses:
+        "201":
+          description: Venue created successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/VenueSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /venues/{venueId}:
+    get:
+      operationId: getVenue
+      summary: Get a venue
+      description: Returns full details for a single venue including its show history.
+      tags: [Venues]
+      security:
+        - {}
+      parameters:
+        - name: venueId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Venue details with show history.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/VenueDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ---- Stats -----------------------------------------------------------------
+  /stats:
+    get:
+      operationId: getStats
+      summary: Get aggregate statistics
+      description: Returns high-level statistics about the dataset.
+      tags: [Stats]
+      security:
+        - {}
+      responses:
+        "200":
+          description: Aggregate statistics.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Stats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+# ------------------------------------------------------------------------------
+# Components
+# ------------------------------------------------------------------------------
+components:
+
+  # ---- Security Schemes ------------------------------------------------------
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Session-based authentication.
+
+  # ---- Reusable Parameters ---------------------------------------------------
+  parameters:
+    CursorParam:
+      name: cursor
+      in: query
+      description: Opaque cursor for pagination. Omit to start from the beginning.
+      schema:
+        type: string
+    LimitParam:
+      name: limit
+      in: query
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    SortDirectionParam:
+      name: direction
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: desc
+
+  # ---- Reusable Responses ----------------------------------------------------
+  responses:
+    BadRequest:
+      description: The request was malformed or contained invalid parameters.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The requested resource was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Authentication is required.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ValidationError:
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  # ---- Schemas ---------------------------------------------------------------
+  schemas:
+
+    # -- Pagination envelope ---------------------------------------------------
+    PaginatedResponse:
+      type: object
+      properties:
+        pagination:
+          type: object
+          properties:
+            nextCursor:
+              type: ["string", "null"]
+              description: Cursor to fetch the next page. Null if no more results.
+            previousCursor:
+              type: ["string", "null"]
+              description: Cursor to fetch the previous page. Null if on the first page.
+            totalItems:
+              type: integer
+              description: Total number of items matching the query.
+
+    # -- Error -----------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [message]
+          properties:
+            message:
+              type: string
+            code:
+              type: string
+              description: Machine-readable error code.
+
+    # -- GeoJSON Point ---------------------------------------------------------
+    GeoJSONPoint:
+      type: object
+      description: A GeoJSON Point geometry.
+      required: [type, coordinates]
+      properties:
+        type:
+          type: string
+          enum: [Point]
+        coordinates:
+          type: array
+          description: "[longitude, latitude]"
+          items:
+            type: number
+          minItems: 2
+          maxItems: 2
+
+    # -- Shows -----------------------------------------------------------------
+    ShowSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        venue:
+          $ref: "#/components/schemas/VenueRef"
+        notes:
+          type: ["string", "null"]
+
+    ShowDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        venue:
+          $ref: "#/components/schemas/VenueRef"
+        notes:
+          type: ["string", "null"]
+        setCount:
+          type: ["integer", "null"]
+        didEncore:
+          type: ["boolean", "null"]
+        sets:
+          type: object
+          description: Songs grouped by set number. Keys are set identifiers (1, 2, "E").
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/SetlistEntry"
+
+    SetlistEntry:
+      type: object
+      properties:
+        songId:
+          type: integer
+        title:
+          type: string
+        position:
+          type: integer
+        setNumber:
+          type: string
+        transition:
+          type: boolean
+        versionNotes:
+          type: ["string", "null"]
+
+    NewShowPayload:
+      type: object
+      required: [date, venueId, songs]
+      properties:
+        date:
+          type: string
+          format: date
+        venueId:
+          type: integer
+        notes:
+          type: ["string", "null"]
+        songs:
+          type: array
+          items:
+            type: object
+            required: [songId, position, setNumber]
+            properties:
+              songId:
+                type: integer
+              position:
+                type: integer
+              setNumber:
+                type: string
+              transition:
+                type: boolean
+                default: false
+              versionNotes:
+                type: ["string", "null"]
+
+    # -- Songs -----------------------------------------------------------------
+    SongSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+        timesPlayed:
+          type: integer
+
+    SongDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+        notes:
+          type: ["string", "null"]
+        instrumental:
+          type: boolean
+        timesPlayed:
+          type: integer
+        firstPlayed:
+          type: ["string", "null"]
+          format: date
+        lastPlayed:
+          type: ["string", "null"]
+          format: date
+        shows:
+          type: array
+          description: Shows where this song was performed, ordered by date descending.
+          items:
+            type: object
+            properties:
+              showId:
+                type: integer
+              date:
+                type: string
+                format: date
+              venueName:
+                type: string
+
+    SongMatch:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        matchType:
+          type: string
+          enum: [exact, fuzzy]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    # -- Venues ----------------------------------------------------------------
+    VenueRef:
+      type: object
+      description: Minimal venue reference embedded in other resources.
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        country:
+          type: string
+        geometry:
+          $ref: "#/components/schemas/GeoJSONPoint"
+
+    VenueSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        country:
+          type: string
+        geometry:
+          $ref: "#/components/schemas/GeoJSONPoint"
+        totalShows:
+          type: integer
+
+    VenueDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        country:
+          type: string
+        geometry:
+          $ref: "#/components/schemas/GeoJSONPoint"
+        totalShows:
+          type: integer
+        shows:
+          type: array
+          description: All shows at this venue, ordered by date descending.
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              date:
+                type: string
+                format: date
+
+    NewVenuePayload:
+      type: object
+      required: [name, city, state, country]
+      properties:
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        country:
+          type: string
+
+    # -- Stats -----------------------------------------------------------------
+    Stats:
+      type: object
+      properties:
+        totalShows:
+          type: integer
+        totalSongs:
+          type: integer
+        totalVenues:
+          type: integer
+        uniqueCities:
+          type: integer
+        uniqueStates:
+          type: integer
+        yearsActive:
+          type: integer
+        mostRecentShow:
+          type: object
+          properties:
+            id:
+              type: integer
+            date:
+              type: string
+              format: date
+            venueName:
+              type: string
